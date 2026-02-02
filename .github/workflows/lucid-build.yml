@@ -1,0 +1,49 @@
+name: Lucid Production Build (Windows)
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: windows-2019
+    
+    env:
+      MOZILLABUILD: C:\mozilla-build
+      MACH_NO_INTERACTIVE: 1
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Tools
+        run: choco install mozillabuild make aria2 7zip -y --no-progress
+
+      - name: Download Source
+        shell: cmd
+        run: call "C:\mozilla-build\start-shell.bat" -c "python3 multibuild.py setup"
+
+      - name: Inject Modules
+        shell: powershell
+        run: |
+          $Src = Get-ChildItem -Directory "camoufox-*" | Select -First 1 -Expand Name
+          Copy-Item "core/genesis_engine.py" "$Src/python/mozbuild/mozbuild/" -Force
+          if (Test-Path "modules/commerce_injector.py") { 
+            Copy-Item "modules/commerce_injector.py" "$Src/python/mozbuild/mozbuild/" -Force 
+          }
+          if (Test-Path "modules/humanization.py") { 
+            Copy-Item "modules/humanization.py" "$Src/python/mozbuild/mozbuild/" -Force 
+          }
+
+      - name: Build
+        shell: cmd
+        run: |
+          cd camoufox-*
+          call "C:\mozilla-build\start-shell.bat" -c "./mach bootstrap --application-choice=browser --no-interactive"
+          call "C:\mozilla-build\start-shell.bat" -c "./mach build"
+          call "C:\mozilla-build\start-shell.bat" -c "./mach package"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lucid-empire-release
+          path: camoufox-*/obj-*/dist/install/sea/*.zip
+          retention-days: 5
+          if-no-files-found: error

@@ -1,0 +1,51 @@
+name: Lucid Linux Master Build (Phase 5)
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    env:
+      LUCID_BINARY: "./bin/firefox"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y \
+            build-essential libgtk-3-dev libasound2-dev \
+            bpfcc-tools linux-headers-$(uname -r) clang llvm swtpm tpm2-tools python3-pip \
+            aria2 p7zip-full wget libsqlite3-dev golang-go msitools libdbus-glib-1-dev libxt-dev libx11-xcb-dev m4 nasm yasm python3-dev
+
+      - name: Install Python Dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          pip3 install -r requirements.txt
+
+      - name: Setup eBPF Environment
+        run: |
+          cd network
+          clang -O2 -target bpf -c xdp_outbound.c -o xdp_outbound.o
+
+      - name: Build Firefox
+        run: python3 multibuild.py --target linux --arch x86_64
+
+      - name: Package Artifacts
+        run: |
+          mkdir -p artifacts
+          cp dist/*.zip artifacts/
+          cp network/xdp_outbound.o artifacts/
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lucid-empire-linux-release
+          path: artifacts/*
+          retention-days: 5
